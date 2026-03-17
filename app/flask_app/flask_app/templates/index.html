@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FirePredict IA — Intelligent Wildfire Detection</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+    <!-- App CSS -->
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+    <!-- ===== HEADER ===== -->
+    <header id="app-header">
+        <div class="header-left">
+            <div class="logo">
+                <span class="logo-icon">🔥</span>
+                <div class="logo-text">
+                    <h1>FirePredict <span class="accent">IA</span></h1>
+                    <span class="subtitle">Intelligent Wildfire Detection & Monitoring</span>
+                </div>
+            </div>
+        </div>
+        <div class="header-center">
+            <div class="mode-toggle">
+                <button class="mode-btn active" data-mode="live" onclick="switchMode('live')">
+                    <span class="mode-icon">📡</span> Live Monitoring
+                </button>
+                <button class="mode-btn" data-mode="analyze" onclick="switchMode('analyze')">
+                    <span class="mode-icon">🔬</span> Image Analysis
+                </button>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="status-badge" id="connection-status">
+                <span class="status-dot"></span>
+                <span class="status-text">Ready</span>
+            </div>
+            <span class="branding">UEAG · Lyon 2026</span>
+        </div>
+    </header>
+
+    <!-- ===== MAIN LAYOUT ===== -->
+    <div id="app-container">
+
+        <!-- LEFT SIDEBAR - Controls -->
+        <aside id="sidebar-left">
+
+            <!-- LIVE MODE CONTROLS -->
+            <div id="live-controls" class="sidebar-section">
+                <h3 class="section-title">
+                    <span class="section-icon">📡</span> NASA FIRMS — Live Data
+                </h3>
+
+                <!-- Region selector -->
+                <div class="control-group">
+                    <label>Region</label>
+                    <select id="region-select">
+                        {% for key, region in regions.items() %}
+                        <option value="{{ key }}" {% if key == 'mediterranean' %}selected{% endif %}>
+                            {{ region.label }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Source selector -->
+                <div class="control-group">
+                    <label>Satellite Source</label>
+                    <select id="source-select">
+                        {% for key, label in sources.items() %}
+                        <option value="{{ key }}" {% if key == default_source %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Day range -->
+                <div class="control-group">
+                    <label>Time Range</label>
+                    <select id="days-select">
+                        <option value="1" selected>Last 24 hours</option>
+                        <option value="2">Last 48 hours</option>
+                        <option value="3">Last 3 days</option>
+                        <option value="5">Last 5 days</option>
+                        <option value="7">Last 7 days</option>
+                    </select>
+                </div>
+
+                <!-- Confidence filter -->
+                <div class="control-group">
+                    <label>Min. Confidence</label>
+                    <select id="confidence-filter">
+                        <option value="all" selected>All</option>
+                        <option value="n">Nominal + High</option>
+                        <option value="h">High Only</option>
+                    </select>
+                </div>
+
+                <button class="btn-primary" id="btn-fetch" onclick="fetchHotspots()">
+                    <span class="btn-icon">🛰️</span> Fetch Hotspots
+                </button>
+
+                <button class="btn-secondary" id="btn-satellite-toggle" onclick="toggleSatelliteView()" style="width: 100%; text-align: center; padding: 8px; margin-top: 2px;">
+                    🛰️ NASA Satellite
+                </button>
+
+                <!-- Stats -->
+                <div class="stats-panel" id="live-stats">
+                    <div class="stat-item">
+                        <span class="stat-value" id="stat-total">—</span>
+                        <span class="stat-label">Total Hotspots</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value stat-high" id="stat-high">—</span>
+                        <span class="stat-label">High Confidence</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value stat-critical" id="stat-critical">—</span>
+                        <span class="stat-label">Critical Risk</span>
+                    </div>
+                </div>
+
+                <div class="info-box" id="last-update">
+                    Last update: —
+                </div>
+            </div>
+
+            <!-- ANALYZE MODE CONTROLS -->
+            <div id="analyze-controls" class="sidebar-section" style="display:none;">
+                <h3 class="section-title">
+                    <span class="section-icon">🔬</span> Satellite Image Analysis
+                </h3>
+
+                <div class="upload-zone" id="upload-zone">
+                    <input type="file" id="image-input" accept=".jpg,.jpeg,.png,.bmp,.tiff,.tif" hidden>
+                    <div class="upload-content" onclick="document.getElementById('image-input').click()">
+                        <span class="upload-icon">📤</span>
+                        <p>Click or drop satellite image</p>
+                        <span class="upload-formats">JPG, PNG, TIFF</span>
+                    </div>
+                </div>
+
+                <!-- Image preview -->
+                <div id="image-preview-container" style="display:none;">
+                    <img id="image-preview" alt="Uploaded image">
+                    <button class="btn-secondary btn-small" onclick="clearImage()">✕ Clear</button>
+                </div>
+
+                <button class="btn-primary" id="btn-analyze" onclick="analyzeImage()" disabled>
+                    <span class="btn-icon">⚡</span> Analyze Image
+                </button>
+
+                <!-- Analysis Results -->
+                <div id="analysis-results" style="display:none;">
+
+                    <!-- Zone Risk -->
+                    <div class="result-card" id="result-zone">
+                        <h4>Zone Risk Assessment</h4>
+                        <div class="result-content" id="zone-risk-content"></div>
+                    </div>
+
+                    <!-- Fire Detection -->
+                    <div class="result-card" id="result-fire">
+                        <h4>Fire Detection</h4>
+                        <div class="result-content" id="fire-detection-content"></div>
+                    </div>
+
+                    <!-- Threat Assessment -->
+                    <div class="result-card" id="result-threat">
+                        <h4>Threat Assessment</h4>
+                        <div class="result-content" id="threat-content"></div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- CENTER - MAP -->
+        <main id="map-container">
+            <div id="map"></div>
+
+            <!-- Map overlay: loading -->
+            <div id="map-loading" class="map-overlay" style="display:none;">
+                <div class="spinner"></div>
+                <p>Fetching satellite data...</p>
+            </div>
+        </main>
+
+        <!-- RIGHT SIDEBAR - Hotspot Details / Alerts -->
+        <aside id="sidebar-right">
+            <h3 class="section-title">
+                <span class="section-icon">📋</span> <span id="right-panel-title">Hotspot Details</span>
+            </h3>
+
+            <!-- Hotspot detail (shown when clicking a marker) -->
+            <div id="hotspot-detail" class="detail-panel">
+                <p class="placeholder-text">Click a hotspot on the map to see details</p>
+            </div>
+
+            <!-- AI Analysis Results (shown after clicking "Run AI Analysis") -->
+            <div id="ai-analysis-panel" style="display:none;">
+                <h4 class="subsection-title">🔬 AI Analysis (EfficientNet-B0)</h4>
+                <div id="ai-analysis-content"></div>
+            </div>
+
+            <!-- DEMO MODE Panel -->
+            <div id="demo-panel">
+                <h4 class="subsection-title">🎬 Workshop Demo</h4>
+                <div class="demo-zone">
+                    <input type="file" id="demo-image-input" accept=".jpg,.jpeg,.png" hidden>
+                    <button class="btn-demo" onclick="document.getElementById('demo-image-input').click()">
+                        🔥 Load Fire Scenario Image
+                    </button>
+                    <p class="demo-hint">Use a training image to demonstrate AI fire detection capabilities</p>
+                    <div id="demo-preview" style="display:none;">
+                        <img id="demo-preview-img" alt="Demo image">
+                        <button class="btn-primary btn-ai" style="margin-top: 8px;" onclick="runDemoAnalysis()">
+                            ⚡ Run AI Fire Detection
+                        </button>
+                    </div>
+                    <div id="demo-results"></div>
+                </div>
+            </div>
+
+            <!-- Weather info for selected hotspot -->
+            <div id="weather-panel" style="display:none;">
+                <h4 class="subsection-title">🌤️ Local Weather</h4>
+                <div id="weather-content"></div>
+            </div>
+
+            <!-- Alerts list -->
+            <div id="alerts-panel">
+                <h4 class="subsection-title" id="alerts-title" style="display:none;">
+                    ⚠️ Active Alerts
+                </h4>
+                <div id="alerts-list"></div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- ===== FOOTER ===== -->
+    <footer id="app-footer">
+        <span>FirePredict IA · EfficientNet-B0 Deep Learning · NASA FIRMS VIIRS</span>
+        <span>Union Euro-Arabe de Géomatique · International Congress Lyon 2026</span>
+    </footer>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- App JS -->
+    <script src="/static/js/map.js"></script>
+    <script src="/static/js/analysis.js"></script>
+
+</body>
+</html>
